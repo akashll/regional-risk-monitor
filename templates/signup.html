@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Sign up — Regional Risk Monitor{% endblock %}
+{% block content %}
+<div class="auth-page">
+  <div class="auth-wrap">
+    <div class="auth-logo">
+      <div class="logo-text">
+  <h2>Regional Risk Monitor</h2>
+  <p>RATC-LSTM Early Warning System</p>
+</div>
+    </div>
+
+    <h1 class="auth-heading">Create account</h1>
+    <p class="auth-subheading">Get personalised disaster alerts for your state</p>
+
+    <form method="POST" id="signup-form">
+      <label for="signup-name">Full name</label>
+      <input id="signup-name" type="text" name="name" required
+             autocomplete="name" placeholder="Akash Gorain">
+
+      <label for="signup-email">Email address</label>
+      <input id="signup-email" type="email" name="email" required
+             autocomplete="email" placeholder="you@example.com">
+
+      <label for="signup-password">Password</label>
+      <input id="signup-password" type="password" name="password" required
+             minlength="6" autocomplete="new-password" placeholder="Min. 6 characters">
+
+      <label for="signup-state">Your state (for priority alerts)</label>
+      <select id="signup-state" name="preferred_state">
+        {% for s in states %}
+          <option value="{{ s.name }}">{{ s.name }}</option>
+        {% endfor %}
+      </select>
+
+      <button type="submit" id="signup-btn">Create account →</button>
+    </form>
+
+    <div class="switch-link">
+      Already have an account? <a href="{{ url_for('auth.login') }}" id="goto-login">Sign in</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

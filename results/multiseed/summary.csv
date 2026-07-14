@@ -1,0 +1,4 @@
+model,accuracy_mean,accuracy_std,macro_f1_mean,macro_f1_std,critical_recall_mean,critical_recall_std,macro_precision_mean,macro_precision_std,macro_recall_mean,macro_recall_std
+plain_lstm,0.7796,0.0596,0.6683,0.0684,0.7775,0.1668,0.6719,0.0518,0.6923,0.0642
+lstm_attention,0.8156,0.0115,0.7191,0.0142,0.8813,0.0313,0.7064,0.0148,0.7440,0.0134
+ratc_lstm,0.8076,0.0165,0.6989,0.0101,0.8572,0.0316,0.6894,0.0087,0.7195,0.0127

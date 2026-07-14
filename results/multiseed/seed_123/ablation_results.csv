@@ -1,0 +1,4 @@
+model,accuracy,macro_precision,macro_recall,macro_f1,critical_recall,recall_no_risk,recall_low,recall_moderate,recall_high,recall_critical,precision_no_risk,precision_low,precision_moderate,precision_high,precision_critical
+plain_lstm,0.8156,0.7159,0.7282,0.7204,0.9160,0.8867,0.5686,0.5946,0.6750,0.9160,0.9326,0.4531,0.5946,0.6429,0.9561
+lstm_attention,0.8289,0.7264,0.7404,0.7314,0.8908,0.9163,0.6275,0.5676,0.7000,0.8908,0.9394,0.5333,0.6000,0.5957,0.9636
+ratc_lstm,0.8156,0.6994,0.7150,0.7050,0.8908,0.9163,0.5294,0.5135,0.7250,0.8908,0.9347,0.4821,0.5278,0.5800,0.9725

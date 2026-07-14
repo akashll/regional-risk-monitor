@@ -1,0 +1,49 @@
+version: '3.9'
+
+# ──────────────────────────────────────────────────────────────────────────
+# AI-Driven Early Disaster Alert System — Docker Compose
+# Usage:
+#   1. Copy .env.example to .env and fill in your keys (optional)
+#   2. docker compose up --build
+#   3. Open http://localhost:5000
+#
+# To train the model first (before starting the app):
+#   docker compose run --rm app python train.py --n-samples 6000 --epochs 40
+# ──────────────────────────────────────────────────────────────────────────
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: disaster_alert_app
+    ports:
+      - "5000:5000"
+    environment:
+      # Optional — get a free key at openweathermap.org
+      - OPENWEATHER_API_KEY=${OPENWEATHER_API_KEY:-}
+      # Change this to a strong random string in production
+      - SECRET_KEY=${SECRET_KEY:-dev-secret-change-me-in-production}
+      # Optional Twilio SMS alerts (see alert.py)
+      - TWILIO_SID=${TWILIO_SID:-}
+      - TWILIO_TOKEN=${TWILIO_TOKEN:-}
+      - TWILIO_FROM=${TWILIO_FROM:-}
+      - ALERT_PHONE=${ALERT_PHONE:-}
+    volumes:
+      # Persist the SQLite database across container restarts
+      - disaster_instance:/app/instance
+      # Bind-mount your already-trained checkpoints from the host
+      - ./checkpoints:/app/checkpoints
+      # Bind-mount your results folder from the host
+      - ./results:/app/results
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  disaster_instance:
+

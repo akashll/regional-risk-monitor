@@ -1,0 +1,762 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Regional Risk Monitor{% endblock %}
+
+{% block head %}
+<!-- Leaflet map -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Chart.js for sparklines and probability bars -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<!-- Socket.IO client for real-time pushes -->
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+
+<style>
+  /* ── Page layout ────────────────────────────────────────────────────── */
+  .dash-header {
+    margin-bottom: 24px;
+    animation: fadeIn 0.5s ease both;
+  }
+  .dash-header h1 {
+    font-size: 26px;
+    font-weight: 800;
+    color: var(--text);
+    letter-spacing: -0.7px;
+    margin-bottom: 4px;
+  }
+  .dash-header p {
+    font-size: 13px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(34,197,94,0.12);
+    border: 1px solid rgba(34,197,94,0.3);
+    color: #22c55e;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 20px;
+    letter-spacing: 0.3px;
+  }
+  .live-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #22c55e;
+    animation: pulse-live 1.5s infinite;
+  }
+  @keyframes pulse-live {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.3; }
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1.7fr 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+
+  /* ── Cards ──────────────────────────────────────────────────────────── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 20px;
+    box-shadow: var(--shadow);
+    animation: fadeSlideUp 0.4s ease both;
+  }
+  .card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-title .card-icon { font-size: 15px; }
+
+  /* ── Map ────────────────────────────────────────────────────────────── */
+  .map-controls {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .map-controls select {
+    flex: 1;
+    font-size: 13px;
+    padding: 8px 12px;
+  }
+  #map {
+    height: 500px;
+    border-radius: 10px;
+    border: 1px solid var(--border2);
+  }
+  .legend {
+    display: flex;
+    gap: 14px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* ── State detail panel ─────────────────────────────────────────────── */
+  .state-placeholder {
+    text-align: center;
+    padding: 24px 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .state-placeholder .ph-icon { font-size: 32px; margin-bottom: 8px; }
+
+  .state-name-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .state-name {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.4px;
+  }
+  .model-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 20px;
+    background: rgba(59,130,246,0.12);
+    color: var(--accent);
+    border: 1px solid rgba(59,130,246,0.25);
+  }
+  .model-badge.rule-based {
+    background: rgba(234,179,8,0.1);
+    color: #eab308;
+    border-color: rgba(234,179,8,0.25);
+  }
+
+  .risk-gauge {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: var(--bg2);
+    border: 1px solid var(--border2);
+    margin-bottom: 14px;
+  }
+  .gauge-score {
+    font-size: 38px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -2px;
+  }
+  .gauge-info { flex: 1; }
+  .gauge-level {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  .gauge-type {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .gauge-bar-wrap {
+    width: 100%;
+    height: 4px;
+    background: var(--border2);
+    border-radius: 2px;
+    margin-top: 8px;
+    overflow: hidden;
+  }
+  .gauge-bar {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.6s ease;
+  }
+
+  .weather-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .wx-chip {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .wx-chip .wx-label { color: var(--muted); margin-bottom: 2px; }
+  .wx-chip .wx-value { font-size: 15px; font-weight: 600; color: var(--text); }
+
+  .updated-row {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+
+  /* ── Probability chips ──────────────────────────────────────────────── */
+  .probs-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-bottom: 8px;
+  }
+  .probs-row {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 16px;
+  }
+  .prob-chip {
+    flex: 1;
+    text-align: center;
+    padding: 8px 4px;
+    border-radius: var(--radius-sm);
+    background: var(--bg2);
+    border: 1px solid transparent;
+    transition: transform 0.2s;
+  }
+  .prob-chip:hover { transform: translateY(-2px); }
+  .prob-chip .pct {
+    font-size: 14px;
+    font-weight: 700;
+    display: block;
+  }
+  .prob-chip .plbl {
+    font-size: 10px;
+    color: var(--muted);
+    display: block;
+    margin-top: 2px;
+  }
+
+  /* ── Attention timeline ─────────────────────────────────────────────── */
+  .attn-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .attn-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 70px;
+    margin-bottom: 4px;
+  }
+  .attn-bar {
+    flex: 1;
+    border-radius: 2px 2px 0 0;
+    min-height: 3px;
+    transition: height 0.4s ease;
+    cursor: default;
+  }
+  .attn-caption {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+
+  /* ── Backfill warning ───────────────────────────────────────────────── */
+  .backfill-warn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(234,179,8,0.07);
+    border: 1px solid rgba(234,179,8,0.2);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 12px;
+    color: #eab308;
+    margin-bottom: 14px;
+  }
+
+  /* ── Trend sparkline ────────────────────────────────────────────────── */
+  .sparkline-wrap {
+    height: 80px;
+    margin-bottom: 4px;
+    position: relative;
+  }
+
+  /* ── Alert feed ─────────────────────────────────────────────────────── */
+  .alert-item {
+    display: flex;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--bg2);
+    border-left: 3px solid #334155;
+    margin-bottom: 10px;
+    transition: background 0.2s;
+    animation: fadeIn 0.3s ease both;
+  }
+  .alert-item:hover { background: var(--card2); }
+  .alert-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+  .alert-content { flex: 1; min-width: 0; }
+  .alert-state { font-size: 13px; font-weight: 600; color: var(--text); }
+  .alert-msg { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .alert-time { font-size: 11px; color: var(--border2); margin-top: 4px; }
+
+  /* ── Leaflet popup override ─────────────────────────────────────────── */
+  .leaflet-popup-content-wrapper {
+    background: var(--card2) !important;
+    border: 1px solid var(--border2) !important;
+    border-radius: 10px !important;
+    color: var(--text) !important;
+    box-shadow: var(--shadow-lg) !important;
+    font-family: var(--font) !important;
+    font-size: 13px !important;
+  }
+  .leaflet-popup-tip { background: var(--card2) !important; }
+  .leaflet-popup-close-button { color: var(--muted) !important; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container">
+  <!-- ── Dashboard header ── -->
+  <div class="dash-header">
+    <h1>🗺️ All-India Disaster Risk Dashboard</h1>
+    <p>
+      Powered by RATC-LSTM &nbsp;·&nbsp; 36 States &amp; UTs
+      <span class="live-badge" id="live-badge">LIVE</span>
+      <span id="last-updated" style="font-size:11px;color:var(--muted)"></span>
+    </p>
+  </div>
+
+  <div class="layout">
+    <!-- ── LEFT: Map ── -->
+    <div>
+      <div class="card">
+        <div class="card-title"><span class="card-icon">📍</span>Risk Heatmap</div>
+        <div class="map-controls">
+          <select id="stateSelect" aria-label="Jump to state">
+            <option value="">— Jump to a state —</option>
+            {% for s in states %}
+              <option value="{{ s.name }}">{{ s.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div id="map"></div>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-dot" style="background:#64748b"></div>No Risk</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#22c55e"></div>Low</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#eab308"></div>Moderate</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#f97316"></div>High</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#ef4444"></div>Critical</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── RIGHT: Detail + Alerts ── -->
+    <div>
+      <!-- State detail -->
+      <div class="card" id="state-detail-card">
+        <div class="card-title"><span class="card-icon">📊</span>State Detail</div>
+        <div id="state-placeholder" class="state-placeholder">
+          <div class="ph-icon">🗺️</div>
+          <div>Click a marker or pick a state to see its risk breakdown, weather conditions, class probabilities, and the RATC-LSTM attention timeline.</div>
+        </div>
+        <div id="state-detail-body" style="display:none"></div>
+      </div>
+
+      <!-- Alert feed -->
+      <div class="card">
+        <div class="card-title"><span class="card-icon">🚨</span>Recent Alerts</div>
+        <div id="alertFeed"><div style="color:var(--muted);font-size:13px">Loading alerts…</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  Constants & state                                                         */
+/* ────────────────────────────────────────────────────────────────────────── */
+const RISK_LEVELS = ["No Risk", "Low", "Moderate", "High", "Critical"];
+const LEVEL_COLOR = {
+  "No Risk": "#64748b", "Low": "#22c55e", "Moderate": "#eab308",
+  "High": "#f97316", "Critical": "#ef4444", "No data": "#334155"
+};
+const LEVEL_ICON = { "No Risk":"🟢", "Low":"🟡", "Moderate":"🟠", "High":"🔴", "Critical":"💀" };
+
+let riskData = {};      // state name -> data object
+let markers = {};       // state name -> Leaflet marker
+let sparklineChart = null;
+let probsChart = null;
+let selectedState = null;
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  Map init                                                                  */
+/* ────────────────────────────────────────────────────────────────────────── */
+const map = L.map('map', { zoomControl: true }).setView([22.5, 80], 4.6);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors',
+  maxZoom: 10,
+}).addTo(map);
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  Risk data loading & marker updates                                        */
+/* ────────────────────────────────────────────────────────────────────────── */
+async function loadRiskData() {
+  try {
+    const res = await fetch('/api/risk-data');
+    const data = await res.json();
+
+    data.forEach(d => {
+      riskData[d.state] = d;
+      const color = LEVEL_COLOR[d.risk_level] || '#64748b';
+      const radius = d.risk_score ? Math.max(7, 7 + d.risk_score / 9) : 7;
+      const isCritical = d.risk_level === 'Critical';
+
+      if (markers[d.state]) {
+        markers[d.state].setStyle({ color, fillColor: color });
+        markers[d.state].setRadius(radius);
+      } else {
+        const m = L.circleMarker([d.lat, d.lon], {
+          radius, color, fillColor: color,
+          fillOpacity: 0.75, weight: isCritical ? 2.5 : 1.5,
+          className: isCritical ? 'marker-critical' : ''
+        }).addTo(map);
+        m.bindTooltip(`<strong>${d.state}</strong><br>${d.risk_level}`, {
+          permanent: false, direction: 'top', offset: [0, -6],
+          className: 'leaflet-tooltip-dark'
+        });
+        m.on('click', () => selectState(d.state));
+        markers[d.state] = m;
+      }
+    });
+
+    // Update last-updated time
+    document.getElementById('last-updated').textContent =
+      '· Updated ' + new Date().toLocaleTimeString();
+
+    // Re-render selected state if one is active
+    if (selectedState && riskData[selectedState]) {
+      renderDetail(riskData[selectedState], null);
+    }
+  } catch(e) {
+    console.error('loadRiskData error:', e);
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  State selection & detail rendering                                        */
+/* ────────────────────────────────────────────────────────────────────────── */
+async function selectState(name) {
+  selectedState = name;
+  document.getElementById('stateSelect').value = name;
+
+  const m = markers[name];
+  if (m) map.setView(m.getLatLng(), 6, { animate: true });
+
+  const d = riskData[name] || {};
+
+  // Fetch attention + history in parallel
+  const [attnRes, histRes] = await Promise.all([
+    fetch(`/api/attention/${encodeURIComponent(name)}`).then(r => r.json()).catch(() => ({})),
+    fetch(`/api/history/${encodeURIComponent(name)}`).then(r => r.json()).catch(() => []),
+  ]);
+
+  d.attention_weights_cache = attnRes.attention_weights || [];
+  d.history_cache = histRes;
+
+  renderDetail(d, attnRes);
+}
+
+function renderDetail(d, attnData) {
+  const color = LEVEL_COLOR[d.risk_level] || '#64748b';
+  const isRuleBased = d.model_source === 'rule_based' || d.model_source === 'no_data';
+
+  document.getElementById('state-placeholder').style.display = 'none';
+  const body = document.getElementById('state-detail-body');
+  body.style.display = 'block';
+
+  const attnWeights = attnData?.attention_weights || d.attention_weights_cache || [];
+  const probs = attnData?.class_probs || d.class_probs || [];
+
+  body.innerHTML = `
+    <!-- State name + model badge -->
+    <div class="state-name-row">
+      <div class="state-name">${d.state || ''}</div>
+      ${isRuleBased
+        ? `<span class="model-badge rule-based">⚠ Rule-based</span>`
+        : `<span class="model-badge">✦ RATC-LSTM</span>`}
+    </div>
+
+    <!-- Backfill warning -->
+    ${isRuleBased ? `
+    <div class="backfill-warn" id="backfill-warn">
+      ⚠️ <span>Collecting weather history (${isRuleBased && d.model_source==='no_data' ? 'no data yet' : 'rule-based fallback'}) — train the model and wait ~7.5 h for a real 30-day sequence.</span>
+    </div>` : ''}
+
+    <!-- Risk gauge -->
+    <div class="risk-gauge" id="risk-gauge">
+      <div class="gauge-score" style="color:${color}">${d.risk_score !== null && d.risk_score !== undefined ? Math.round(d.risk_score) : '--'}</div>
+      <div class="gauge-info">
+        <div class="gauge-level" style="color:${color}">${d.risk_level || 'No data'}</div>
+        <div class="gauge-type">${d.disaster_type || '-'}</div>
+        <div class="gauge-bar-wrap">
+          <div class="gauge-bar" style="width:${d.risk_score || 0}%;background:${color}"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Weather grid -->
+    <div class="weather-grid">
+      <div class="wx-chip">
+        <div class="wx-label">🌡 Temperature</div>
+        <div class="wx-value">${d.temperature != null ? d.temperature + '°C' : '—'}</div>
+      </div>
+      <div class="wx-chip">
+        <div class="wx-label">💧 Humidity</div>
+        <div class="wx-value">${d.humidity != null ? d.humidity + '%' : '—'}</div>
+      </div>
+      <div class="wx-chip">
+        <div class="wx-label">🌬 Wind</div>
+        <div class="wx-value">${d.wind_speed != null ? d.wind_speed + ' m/s' : '—'}</div>
+      </div>
+      <div class="wx-chip">
+        <div class="wx-label">🌧 Rainfall</div>
+        <div class="wx-value">${d.rainfall != null ? d.rainfall + ' mm' : '—'}</div>
+      </div>
+    </div>
+
+    <div class="updated-row">Updated: ${d.updated_at ? new Date(d.updated_at).toLocaleString() : '—'}</div>
+
+    <!-- Class probability chips -->
+    <div class="probs-label">Class Probabilities</div>
+    <div class="probs-row" id="probs-row"></div>
+
+    <!-- Trend sparkline -->
+    ${d.history_cache && d.history_cache.length > 1 ? `
+    <div class="attn-label">📈 Risk Score Trend (last ${d.history_cache.length} readings)</div>
+    <div class="sparkline-wrap"><canvas id="sparkline-canvas"></canvas></div>
+    <div class="attn-caption"><span>Oldest</span><span>Latest</span></div>
+    ` : ''}
+
+    <!-- RATC-LSTM Attention timeline -->
+    <div id="attn-section"></div>
+  `;
+
+  // Render probability chips
+  renderProbs(probs);
+
+  // Render sparkline
+  if (d.history_cache && d.history_cache.length > 1) {
+    renderSparkline(d.history_cache);
+  }
+
+  // Render attention bars
+  renderAttention(attnWeights);
+}
+
+function renderProbs(probs) {
+  const row = document.getElementById('probs-row');
+  if (!row) return;
+  if (!probs || probs.length !== 5) { row.innerHTML = ''; return; }
+  row.innerHTML = RISK_LEVELS.map((lvl, i) => {
+    const pct = Math.round(probs[i] * 100);
+    const col = LEVEL_COLOR[lvl];
+    return `<div class="prob-chip" style="border-color:${col}44">
+      <span class="pct" style="color:${col}">${pct}%</span>
+      <span class="plbl">${lvl}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderSparkline(history) {
+  const canvas = document.getElementById('sparkline-canvas');
+  if (!canvas) return;
+  if (sparklineChart) { sparklineChart.destroy(); sparklineChart = null; }
+
+  const labels = history.map(h => new Date(h.recorded_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
+  const scores = history.map(h => h.risk_score);
+  const colors = history.map(h => LEVEL_COLOR[h.risk_level] || '#64748b');
+
+  sparklineChart = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data: scores,
+        borderColor: '#3b82f6',
+        backgroundColor: 'rgba(59,130,246,0.08)',
+        fill: true,
+        tension: 0.4,
+        pointRadius: 3,
+        pointBackgroundColor: colors,
+        pointBorderColor: 'transparent',
+        borderWidth: 2,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: {
+        backgroundColor: '#111d33',
+        titleColor: '#e8f0fe',
+        bodyColor: '#7c94b6',
+        borderColor: '#1e3050',
+        borderWidth: 1,
+        callbacks: {
+          label: ctx => `Risk score: ${ctx.raw}/100  (${history[ctx.dataIndex]?.risk_level})`,
+        }
+      }},
+      scales: {
+        x: { display: false },
+        y: {
+          min: 0, max: 100,
+          grid: { color: 'rgba(30,48,80,0.5)' },
+          ticks: { color: '#7c94b6', font: { size: 10 }, stepSize: 25 },
+        }
+      }
+    }
+  });
+}
+
+function renderAttention(weights) {
+  const el = document.getElementById('attn-section');
+  if (!el) return;
+
+  if (!weights || weights.length === 0) {
+    el.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:8px 0">
+      Attention timeline unavailable (rule-based fallback mode).
+      Train the RATC-LSTM to enable this explainability feature.
+    </div>`;
+    return;
+  }
+
+  const max = Math.max(...weights);
+  const barsHtml = weights.map((w, i) => {
+    const pct = max > 0 ? (w / max) : 0;
+    const h = Math.max(3, Math.round(pct * 68));
+    const opacity = 0.4 + 0.6 * pct;
+    const day = weights.length - 1 - i;
+    return `<div class="attn-bar"
+              style="height:${h}px;background:var(--accent);opacity:${opacity}"
+              title="Day -${day}: weight ${(w*100).toFixed(1)}%"></div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="attn-label">
+      🧠 RATC-LSTM Attention
+      <span style="font-size:10px;font-weight:400;color:var(--muted)">which past days drove this prediction</span>
+    </div>
+    <div class="attn-bars">${barsHtml}</div>
+    <div class="attn-caption"><span>30 days ago</span><span>today</span></div>
+  `;
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  Alert feed                                                                */
+/* ────────────────────────────────────────────────────────────────────────── */
+async function loadAlerts() {
+  try {
+    const res = await fetch('/api/alerts');
+    const alerts = await res.json();
+    const feed = document.getElementById('alertFeed');
+
+    if (alerts.length === 0) {
+      feed.innerHTML = '<div style="color:var(--muted);font-size:13px;text-align:center;padding:16px 0">No alerts yet.<br><span style="font-size:11px">Alerts fire when P(High) > 50% or P(Critical) > 45%.</span></div>';
+      return;
+    }
+
+    feed.innerHTML = alerts.map(a => {
+      const color = LEVEL_COLOR[a.risk_level] || '#ef4444';
+      const icon = LEVEL_ICON[a.risk_level] || '🔴';
+      return `<div class="alert-item" style="border-left-color:${color}">
+        <div class="alert-icon">${icon}</div>
+        <div class="alert-content">
+          <div class="alert-state">${a.state}</div>
+          <div class="alert-msg">${a.message}</div>
+          <div class="alert-time">${new Date(a.created_at).toLocaleString()}</div>
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e) {
+    console.error('loadAlerts error:', e);
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  Controls                                                                  */
+/* ────────────────────────────────────────────────────────────────────────── */
+document.getElementById('stateSelect').addEventListener('change', e => {
+  const name = e.target.value;
+  if (name) selectState(name);
+});
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  SocketIO — real-time push from scheduler                                  */
+/* ────────────────────────────────────────────────────────────────────────── */
+try {
+  const socket = io({ transports: ['websocket', 'polling'] });
+  socket.on('connect', () => console.log('[socketio] Connected'));
+  socket.on('risk_updated', async (payload) => {
+    // Reload risk data silently when the scheduler emits an update.
+    // Toasts are handled separately by 'new_alert' below, so this
+    // stays a silent refresh and won't re-toast every 15 min for a
+    // state that's already Critical/High.
+    await loadRiskData();
+  });
+  socket.on('new_alert', alert => {
+    showToast(`Alert: ${alert.state}`, alert.message, alert.risk_level);
+    loadAlerts();
+  });
+} catch(e) {
+  console.warn('[socketio] Not available, falling back to polling:', e.message);
+  // Fallback to 30-second polling if SocketIO isn't available
+  setInterval(loadRiskData, 30000);
+  setInterval(loadAlerts, 30000);
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  Initial load                                                              */
+/* ────────────────────────────────────────────────────────────────────────── */
+loadRiskData();
+loadAlerts();
+
+// Always keep a polling fallback for alerts (they are cheap)
+setInterval(loadAlerts, 60000);
+</script>
+{% endblock %}

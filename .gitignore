@@ -1,0 +1,21 @@
+# Environment / secrets
+.env
+
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Flask instance folder (SQLite DB — don't commit local dev data)
+instance/
+
+# OS/editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Multi-seed experiment checkpoints — not needed for deployment, just bloat
+results/multiseed/seed_*/checkpoints/
